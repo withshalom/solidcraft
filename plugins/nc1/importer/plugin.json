@@ -1,0 +1,21 @@
+{
+  "id": "nc1-importer",
+  "name": "NC1 (DSTV) Importer",
+  "version": "0.1.0",
+  "description": "Opens a DSTV NC file (.nc, .nc1) as a steel plate: an editable sketch and extrude with its holes and cut-outs, the piece mark and header kept as design properties, and a report of what the file said that the plate does not.",
+  "capabilities": ["formats@0.2"],
+  "runtime": {
+    "module": "nc1-importer.wasm",
+    "commands": [],
+    "entries": [{
+      "name": "open",
+      "kind": "importer",
+      "label": "DSTV NC files",
+      "extensions": ["nc1", "nc"],
+      "input_schema": {"type": "object", "properties": {
+        "thickness": {"type": "number", "title": "Thickness", "description": "The plate's thickness, when the file gives none or you want another.", "minimum": 0.1, "maximum": 500, "unit": "mm"}
+      }}
+    }],
+    "limits": {"fuel": 4000000000, "memory_mib": 64, "deadline_ms": 20000}
+  }
+}
