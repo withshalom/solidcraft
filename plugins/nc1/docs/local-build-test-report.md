@@ -5,7 +5,8 @@
 | Date | 2026-12-03 |
 | Plugins | NC1 (DSTV) Importer `nc1-importer` 0.1.0, NC1 (DSTV) Exporter `nc1-exporter` 0.1.0 |
 | Released from | [DraftCraft-DEV/nc1-import-plugin](https://github.com/DraftCraft-DEV/nc1-import-plugin) `5999cd9`, [DraftCraft-DEV/nc1-export-plugin](https://github.com/DraftCraft-DEV/nc1-export-plugin) `4f2c0ea` |
-| Developed in | `withshalom/solidcraft`, branch `claude/nc1-plugins` (`plugins/nc1`), the record of development |
+| Host app | SolidCraft by Tangency Labs ([tangency-labs/solidcraft](https://github.com/tangency-labs/solidcraft)) |
+| Developed in | `withshalom/solidcraft` (fork of SolidCraft), branch `claude/nc1-plugins` (`plugins/nc1`), the record of development |
 | Made by | DraftCraft Engineering Ventures {D.E.V.}; MIT OR Apache-2.0 |
 | Verdict | **Ready to release.** Every test passed on both the local build and the official release, with no differences. |
 
