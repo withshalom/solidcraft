@@ -7,7 +7,7 @@ so they install like any other.
 
 | Plugin | Kind | Folder | State |
 | --- | --- | --- | --- |
-| NC1 Importer | importer | `importer/` (package), `importer-src/` (crate) | built, tested |
+| NC1 Importer | importer | `nc1-importer/` (package), `importer-src/` (crate) | built, tested |
 | NC1 Exporter | exporter | `exporter/`, `exporter-src/` | next |
 
 `shared/nc1.rs` is the reader and writer both crates compile in (`#[path]`), with its own tests.
@@ -51,9 +51,9 @@ mkdir -p wit && cp ../../../crates/craft-plugin/wit/plugin.wit wit/
 cargo test                                            # the reader, the plate, the design (native)
 cargo build --release --target wasm32-unknown-unknown
 wasm-tools component new target/wasm32-unknown-unknown/release/nc1_importer_src.wasm \
-    -o ../importer/nc1-importer.wasm
-solidcraft-cli plugin check ../importer
-solidcraft-cli plugin test ../importer --require-cases   # builds the plate and measures its volume
+    -o ../nc1-importer/nc1-importer.wasm
+solidcraft-cli plugin check ../nc1-importer
+solidcraft-cli plugin test ../nc1-importer --require-cases   # builds the plate and measures its volume
 ```
 
 The built `.wasm` is not committed.

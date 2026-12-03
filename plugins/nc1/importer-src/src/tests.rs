@@ -1,6 +1,6 @@
 use super::*;
 
-const SAMPLE: &str = include_str!("../../importer/tests/plate.nc1");
+const SAMPLE: &str = include_str!("../../nc1-importer/tests/plate.nc1");
 
 fn design(text: &str, options: &Options) -> serde_json::Value {
     let done = convert(text.as_bytes(), "plate.nc1", options).expect("converts");
