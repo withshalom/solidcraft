@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! A steel plate design as an NC1 part. Everything here turns the replies of the read-only
 //! commands (`document.inspect`, which also carries the design's properties, `sketch.inspect` and
 //! `inspect.measure`) into a

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! The NC1 exporter: writes the open design as a DSTV NC file, when the design is a steel plate
 //! the way the importer makes it (a sketch of the outline, its cut-outs and round holes, and an
 //! extrude of the outline's region). A design that is anything else is refused with the reason,

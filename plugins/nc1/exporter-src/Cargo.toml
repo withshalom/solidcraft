@@ -3,6 +3,7 @@ name = "nc1-exporter-src"
 version = "0.1.0"
 edition = "2024"
 description = "SolidCraft exporter plugin: a steel plate design written as a DSTV NC1 file."
+authors = ["DraftCraft Engineering Ventures {D.E.V.} and contributors"]
 license = "MIT OR Apache-2.0"
 
 # A crate of its own, not part of the SolidCraft workspace around it.

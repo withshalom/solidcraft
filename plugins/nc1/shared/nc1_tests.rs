@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! NC1 (DSTV) reader and writer tests. The part below is made up in the shape the standard
 //! describes; it is not a copy of any file.
 

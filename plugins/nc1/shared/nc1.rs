@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! DSTV NC files (`.nc`, `.nc1`): the steel detailing exchange format that carries one plate or one
 //! rolled profile (beam, channel, angle, tube, flat) with its holes, contours and markings. Written
 //! from the published format description, not from another reader.

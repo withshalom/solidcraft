@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 use super::*;
 
 const SAMPLE: &str = include_str!("../../nc1-importer/tests/plate.nc1");

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! The NC1 importer: opens a DSTV NC file (`.nc`, `.nc1`) as a new design holding the plate it
 //! describes, as an ordinary sketch and extrude, with a report of what the design does not say
 //! the way the file did.

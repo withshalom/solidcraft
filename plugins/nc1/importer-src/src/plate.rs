@@ -1,3 +1,6 @@
+// Copyright (c) 2026 DraftCraft Engineering Ventures {D.E.V.} and contributors.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 //! A plate made from an NC1 part: what is drawn, and the SolidCraft design that draws it.
 //!
 //! The design is the ordinary history a person would make by hand: one sketch `Outline` on XY
