@@ -4,6 +4,9 @@
 //!
 //! The reader (`nc1`) is shared with the exporter plugin; `plate` turns a part into the design.
 
+// Never crash on a hostile file: no panicking calls outside tests.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
+
 // The WIT is a copy of the host's, put in `wit/` by the build (see ../README.md).
 #[cfg(target_arch = "wasm32")]
 mod guest {

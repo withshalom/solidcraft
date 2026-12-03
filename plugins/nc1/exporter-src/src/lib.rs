@@ -6,6 +6,9 @@
 //! The design is read through three read-only commands the manifest lists; `part` turns their
 //! replies into the part, and `nc1` (shared with the importer) writes it.
 
+// Never crash on a hostile file: no panicking calls outside tests.
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
+
 #[cfg(target_arch = "wasm32")]
 mod guest {
     wit_bindgen::generate!({ path: "wit", world: "exporter-plugin" });

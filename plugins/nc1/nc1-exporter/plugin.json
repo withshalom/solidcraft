@@ -2,7 +2,7 @@
   "id": "nc1-exporter",
   "name": "NC1 (DSTV) Exporter",
   "version": "0.1.0",
-  "description": "Writes a steel plate design as a DSTV NC file (.nc1): the outline, cut-outs and round holes, the thickness, and the header and markings the NC1 importer kept. A design that is not a plate is refused with the reason.",
+  "description": "Writes a steel plate design as a DSTV NC file (.nc1): outline and arcs, cut-outs, holes, slots, thickness, and the header the NC1 importer kept. A design that is not a plate is refused with the reason.",
   "capabilities": [
     "formats@0.2"
   ],
