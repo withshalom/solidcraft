@@ -1,0 +1,87 @@
+{
+ "active_sketch": null,
+ "bodies": [
+  {
+   "feature": 2,
+   "name": "Plate",
+   "visible": true
+  }
+ ],
+ "dirty": false,
+ "hidden_origin": [],
+ "marker": 2,
+ "metadata": {
+  "description": "PL10*200",
+  "dev.draftcraft.nc1": {
+   "blocks": [
+    {
+     "code": "SI",
+     "lines": [
+      "  v 20.00 20.00 0.0 10.0 B-7"
+     ]
+    }
+   ],
+   "code": "B",
+   "drawing": "D-12",
+   "flange_thickness": 10.0,
+   "flange_width": 200.0,
+   "grade": "S355JR",
+   "height": 10.0,
+   "length": 400.0,
+   "order": "1001",
+   "phase": "P1",
+   "piece": "B-7",
+   "profile": "PL10*200",
+   "quantity": 2.0,
+   "radius": 0.0,
+   "rest": [],
+   "web_thickness": 10.0
+  },
+  "material": "S355JR",
+  "part_number": "B-7",
+  "project": "1001"
+ },
+ "name": "B-7",
+ "params": [],
+ "path": "/tmp/claude-0/plate.design.json",
+ "redo": 0,
+ "revision": 2,
+ "selection": [],
+ "sketches": [
+  {
+   "curves": 10,
+   "dof": 22,
+   "id": 1,
+   "name": "Outline",
+   "profiles": 4,
+   "status": "solved",
+   "visible": false,
+   "wires_ok": true
+  }
+ ],
+ "timeline": [
+  {
+   "error": null,
+   "id": 1,
+   "ms": 0.60148,
+   "name": "Outline",
+   "rolled_back": false,
+   "suppressed": false,
+   "type": "Sketch",
+   "warning": null
+  },
+  {
+   "error": null,
+   "id": 2,
+   "ms": 62.941255,
+   "name": "Plate",
+   "rolled_back": false,
+   "suppressed": false,
+   "type": "ExtrudeFeature",
+   "warning": null
+  }
+ ],
+ "timeline_folders": [],
+ "undo": 0,
+ "units": "mm"
+}

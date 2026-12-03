@@ -1,0 +1,5 @@
+{
+  "entry": "write",
+  "design": "box-design.json",
+  "expect": {"error": "invalid_input", "message": "no sketch"}
+}
