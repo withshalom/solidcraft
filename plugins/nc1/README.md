@@ -10,6 +10,8 @@ so they install like any other.
 | NC1 Importer | importer | `nc1-importer/` (package), `importer-src/` (crate) | built, tested |
 | NC1 Exporter | exporter | `nc1-exporter/` (package), `exporter-src/` (crate) | built, tested |
 
+The latest test report is [`docs/local-build-test-report.md`](docs/local-build-test-report.md).
+
 `shared/nc1.rs` is the reader and writer both crates compile in (`#[path]`), with its own tests.
 Written from the published format description; no other reader was consulted.
 
