@@ -1,0 +1,5 @@
+{
+  "entry": "write",
+  "design": "rounded-design.json",
+  "expect": {"reply": {"bytes": 371, "format": "nc1-exporter.write"}}
+}

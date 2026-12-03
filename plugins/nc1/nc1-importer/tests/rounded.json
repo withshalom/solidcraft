@@ -1,0 +1,11 @@
+{
+  "entry": "open",
+  "file": "rounded.nc1",
+  "expect": {
+    "reply": {
+      "bodies": 1,
+      "loss_report": {"summary": "A 300 x 150 x 12 mm plate B-9: 1 hole(s), 1 cut-out(s), 1 slot(s)"}
+    },
+    "model": {"total": {"volume_mm3": 510349.3819074766}}
+  }
+}

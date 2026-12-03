@@ -1,0 +1,32 @@
+** A plate made up for these tests in the shape the DSTV standard describes; it is not a copy of any file.
+** One rounded corner (R20), a round cut-out written as two half circles, a slot and a hole.
+ST
+  1002
+  D-14
+  P1
+  B-9
+  S355JR
+  1
+  PL12*150
+  B
+  300.0
+  150.0
+  12.0
+  12.0
+  12.0
+  0.0
+BO
+  v   50.00   30.00  14.00
+  v  180.00   75.00  18.00   0.00l  40.00   0.00   0.00
+AK
+  v   0.00    0.00   0.00
+  v 300.00    0.00   0.00
+  v 300.00  130.00  20.00
+  v 280.00  150.00   0.00
+  v   0.00  150.00   0.00
+  v   0.00    0.00   0.00
+IK
+  v  80.00   75.00  20.00
+  v 120.00   75.00  20.00
+  v  80.00   75.00   0.00
+EN

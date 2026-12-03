@@ -65,7 +65,9 @@ fn a_rolled_profile_is_refused_with_its_name() {
 
 #[test]
 fn hostile_files_do_not_panic() {
-    for text in ["", "ST", "ST\nEN\n", "ST\n a\nAK\n v 1e999 1 2\nEN\n", "ST\n a\n b\n c\n d\n e\n 1\n f\n B\n 1e308\n1e308\n1e308\n1e308\n1e308\nEN\n"] {
+    for text in
+        ["", "ST", "ST\nEN\n", "ST\n a\nAK\n v 1e999 1 2\nEN\n", "ST\n a\n b\n c\n d\n e\n 1\n f\n B\n 1e308\n1e308\n1e308\n1e308\n1e308\nEN\n"]
+    {
         let _ = convert(text.as_bytes(), "x.nc1", &Options::default());
     }
     let _ = convert(&[0xff, 0xfe, 0x00, b'S', b'T'], "x.nc1", &Options::default());

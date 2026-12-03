@@ -13,7 +13,7 @@ mod guest {
     use craft::plugin::{design, source};
     use exports::craft::plugin::importer::Guest;
 
-    use crate::{convert, Options};
+    use crate::{Options, convert};
 
     struct Importer;
 

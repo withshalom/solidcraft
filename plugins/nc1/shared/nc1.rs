@@ -159,7 +159,17 @@ pub fn read_nc1(text: &str) -> Result<Nc1Part> {
         }
         let line = raw.trim_end();
         // `**` starts a comment line.
-        if line.trim_start().starts_with("**") || line.trim().is_empty() {
+        if line.trim_start().starts_with("**") {
+            continue;
+        }
+        // A blank line is an empty field in the ST block (real files leave the drawing, phase and
+        // text fields blank this way); elsewhere it means nothing.
+        if line.trim().is_empty() {
+            if let Some((code, lines)) = block.as_mut()
+                && code == "ST"
+            {
+                lines.push(String::new());
+            }
             continue;
         }
         // A block begins on a line whose first two characters are letters at column 1 (data lines
@@ -243,10 +253,15 @@ fn finish(part: &mut Nc1Part, code: &str, lines: Vec<String>) -> bool {
     }
 }
 
-/// The ST block: one field per line in the standard's order, or several to a line; either way
-/// fields are split on white space, and a field in single quotes may hold spaces.
+/// The ST block: one field per line in the standard's order. A field is the whole line, spaces
+/// included (`PL1 1/2`, `10 GA`, a job name), and a blank line is an empty field: every real file
+/// we have seen (over 14,000, from several detailing programs) writes it this way. A header of
+/// fewer lines than the eight text fields, with several fields to a line, is read the old way,
+/// split on white space (a field in single quotes may then hold spaces).
 fn header(lines: &[String]) -> Nc1Header {
-    let fields: Vec<String> = lines.iter().flat_map(|l| fields(l)).collect();
+    let compact = lines.iter().filter(|l| !l.trim().is_empty()).count() < 8 && lines.iter().any(|l| fields(l).len() > 1);
+    let fields: Vec<String> =
+        if compact { lines.iter().flat_map(|l| fields(l)).collect() } else { lines.iter().map(|l| unquote(l.trim()).to_string()).collect() };
     let s = |i: usize| fields.get(i).cloned().unwrap_or_default();
     let n = |i: usize| fields.get(i).and_then(|f| num(f));
     Nc1Header {
@@ -266,6 +281,11 @@ fn header(lines: &[String]) -> Nc1Header {
         radius: n(13),
         rest: fields.iter().skip(14).cloned().collect(),
     }
+}
+
+/// A field the whole of which is in single quotes, without them (older SteelCraft output).
+fn unquote(s: &str) -> &str {
+    s.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')).unwrap_or(s)
 }
 
 /// Splits a line on white space; a field in single quotes keeps its spaces and loses the quotes.
@@ -366,12 +386,18 @@ fn point(line: &str) -> Option<Nc1Point> {
 pub fn write_nc1(part: &Nc1Part) -> String {
     let h = &part.header;
     let mut out = String::from("ST\n");
-    let text = |s: &str| format!("  {}\n", quote(s));
+    let text = |s: &str| format!("  {}\n", clean(s));
     let number = |n: &Option<Nc1Num>| format!("  {}\n", n.as_ref().map_or_else(|| "0.0".to_string(), num_text));
     for s in [&h.order, &h.drawing, &h.phase, &h.piece, &h.steel_grade] {
         out.push_str(&text(s));
     }
-    out.push_str(&number(&h.quantity));
+    // A count is written as a whole number, as programs write it ("2", not "2.0").
+    match &h.quantity {
+        Some(q) if q.suffix.is_empty() && q.value.fract() == 0.0 && q.value.abs() < 1e15 => {
+            out.push_str(&format!("  {:.0}\n", q.value));
+        }
+        q => out.push_str(&number(q)),
+    }
     out.push_str(&text(&h.profile));
     out.push_str(&text(&h.code));
     for n in [&h.length, &h.height, &h.flange_width, &h.flange_thickness, &h.web_thickness, &h.radius] {
@@ -437,11 +463,11 @@ fn num_text(n: &Nc1Num) -> String {
     s
 }
 
-/// A text field: in single quotes when it is empty or has white space or a quote in it (a quote is
-/// written as a space, which the format has no way to escape).
-fn quote(s: &str) -> String {
-    let clean: String = s.chars().map(|c| if c == '\'' { ' ' } else { c }).collect();
-    if clean.is_empty() || clean.chars().any(char::is_whitespace) { format!("'{clean}'") } else { clean }
+/// A text field as its own line, as detailing programs write it: spaces kept, an empty field a blank
+/// line. Line breaks (which would end the field) become spaces, and the edges are trimmed, since
+/// the reader trims them.
+fn clean(s: &str) -> String {
+    s.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).collect::<String>().trim().to_string()
 }
 
 #[cfg(test)]

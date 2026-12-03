@@ -89,6 +89,28 @@ fn quoted_fields_keep_their_spaces() {
     assert_eq!(p.header.code, "I");
 }
 
+/// The header as detailing programs write it: one field to a line, spaces inside a field, and blank
+/// lines for empty fields (here the drawing and the four text fields). Made up, in the shape of the
+/// real files.
+#[test]
+fn a_header_field_is_its_whole_line_and_a_blank_line_is_an_empty_field() {
+    let text = "ST\r\n** made up\r\n  JOB 12 NORTH WING\r\n  \r\n  1\r\n  P7\r\n  A572-50\r\n  3\r\n  PL1 1/2X11 3/8\r\n  B\r\n    654.05\r\n    288.93\r\n     38.10\r\n     38.10\r\n     38.10\r\n      0.00\r\n     52.0\r\n      1.9\r\n      0.000\r\n      0.000\r\n      0.000\r\n      0.000\r\n\r\n\r\n\r\n\r\nAK\r\n  v  0.00u  0.00  0.00\r\n  654.05  0.00  0.00\r\nEN\r\n";
+    let p = read_nc1(text).unwrap();
+    let h = &p.header;
+    assert_eq!(h.order, "JOB 12 NORTH WING");
+    assert_eq!(h.drawing, "");
+    assert_eq!(h.phase, "1");
+    assert_eq!(h.piece, "P7");
+    assert_eq!(h.steel_grade, "A572-50");
+    assert_eq!(h.profile, "PL1 1/2X11 3/8");
+    assert_eq!(h.code, "B");
+    assert_eq!(h.height.as_ref().map(|n| n.value), Some(288.93));
+    assert_eq!(h.web_thickness.as_ref().map(|n| n.value), Some(38.10));
+    assert_eq!(h.rest.len(), 10, "weight, paint area, four end cuts and four blank text fields");
+    let q = read_nc1(&write_nc1(&p)).unwrap();
+    assert_eq!(q, p, "the round trip keeps the blank fields in place");
+}
+
 #[test]
 fn a_file_without_a_start_block_is_refused() {
     assert!(read_nc1("BO\n v 1 2 3\nEN\n").is_err());
@@ -140,8 +162,8 @@ fn an_empty_or_spaced_text_field_survives_a_round_trip() {
     let q = read_nc1(&write_nc1(&p)).unwrap();
     assert_eq!(q.header.order, "");
     assert_eq!(q.header.profile, "HEA 200");
-    // A quote has no escape in the format: it is written as a space.
-    assert_eq!(q.header.drawing, "it s");
+    // A field is its whole line, so a quote stays as it is.
+    assert_eq!(q.header.drawing, "it's");
     assert_eq!(q.header.piece, "B-7");
 }
 
@@ -159,4 +181,13 @@ fn suffixes_and_faces_survive_a_round_trip() {
 fn a_default_part_writes_a_file_that_reads_back() {
     let q = read_nc1(&write_nc1(&Nc1Part::default())).unwrap();
     assert!(q.holes.is_empty() && q.outlines.is_empty());
+}
+
+/// The quantity is a count: it is written as a whole number.
+#[test]
+fn the_quantity_is_written_as_a_whole_number() {
+    let part = read_nc1("ST\n 1\n D\n 1\n P\n S235\n 3\n PL10\n B\n 100\n 50\n 10\n 10\n 10\n 0\nEN\n").expect("read");
+    let text = write_nc1(&part);
+    assert!(text.lines().any(|l| l.trim() == "3"), "{text}");
+    assert!(!text.contains("3.0\n"), "{text}");
 }

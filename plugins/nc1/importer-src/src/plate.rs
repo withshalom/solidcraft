@@ -20,6 +20,8 @@ pub const MAX_ENTITIES: usize = 200_000;
 const CLEAR: f64 = 1e-4;
 /// Points closer than this (mm) are one point.
 const JOIN: f64 = 1e-3;
+/// How far past its diameter an arc's chord may be and still be an arc (files round to 0.01 mm).
+const ARC_SLACK: f64 = 0.02;
 const BODY: &str = "Plate";
 const SKETCH: &str = "Outline";
 
@@ -67,15 +69,123 @@ impl P {
     }
 }
 
+/// A corner of a contour and the edge that leaves it: straight when `r` is 0, else an arc of radius
+/// |r| to the next corner, counter-clockwise when `r` is positive and clockwise when negative (the
+/// face seen from the front), the shorter way round. This is how the files write it: the radius
+/// is the third number of an `AK`/`IK` line, and a round cut-out is two half circles.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Corner {
+    pub p: P,
+    pub r: f64,
+}
+
+/// A closed contour: its corners in order, the edge from the last back to the first included.
+pub type Contour = Vec<Corner>;
+
+/// The centre of the arc from `a` to `b` with signed radius `r`, or None when the corners are too far
+/// apart for that radius (more than a hundredth of a millimetre past the diameter).
+pub fn arc_center(a: P, b: P, r: f64) -> Option<P> {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let chord = dx.hypot(dy);
+    if !(r.is_finite() && r.abs() > 1e-9) || chord < JOIN || chord > 2.0 * r.abs() + ARC_SLACK {
+        return None;
+    }
+    let h = (r * r - chord * chord / 4.0).max(0.0).sqrt();
+    // Counter-clockwise the shorter way: the centre is on the left of the chord.
+    let (nx, ny) = (-dy / chord, dx / chord);
+    let s = r.signum();
+    Some(P { x: (a.x + b.x) / 2.0 + nx * h * s, y: (a.y + b.y) / 2.0 + ny * h * s })
+}
+
+/// The area between an arc and its chord, signed as it adds to the contour's signed area. The radius
+/// is the one the drawn arc has: when the corners are a hair further apart than the diameter (files
+/// round to 0.01 mm), the centre is the chord's middle and the radius half the chord.
+fn segment_area(a: P, b: P, r: f64) -> f64 {
+    let rad = r.abs().max(a.dist(b) / 2.0);
+    let half = (a.dist(b) / (2.0 * rad)).min(1.0);
+    let theta = 2.0 * half.asin();
+    r.signum() * rad * rad / 2.0 * (theta - theta.sin())
+}
+
+/// The contour as a polygon, its arcs cut into short straight pieces (for the inside checks and the
+/// bounding box, never for the drawing).
+pub fn polygon(c: &[Corner]) -> Vec<P> {
+    let n = c.len();
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (Some(k), Some(next)) = (c.get(i), c.get((i + 1) % n)) else { break };
+        out.push(k.p);
+        let Some(m) = arc_center(k.p, next.p, k.r) else { continue };
+        let (a0, a1) = ((k.p.y - m.y).atan2(k.p.x - m.x), (next.p.y - m.y).atan2(next.p.x - m.x));
+        let tau = std::f64::consts::TAU;
+        let sweep = if k.r > 0.0 { (a1 - a0).rem_euclid(tau) } else { -(a0 - a1).rem_euclid(tau) };
+        let steps = ((sweep.abs() / (5f64).to_radians()).ceil() as usize).clamp(2, 72);
+        let rad = k.p.dist(m);
+        for j in 1..steps {
+            let t = a0 + sweep * j as f64 / steps as f64;
+            out.push(P { x: m.x + rad * t.cos(), y: m.y + rad * t.sin() });
+        }
+    }
+    out
+}
+
+/// A contour's signed area, arcs exact (counter-clockwise is positive).
+pub fn contour_area(c: &[Corner]) -> f64 {
+    let n = c.len();
+    let corners: Vec<P> = c.iter().map(|k| k.p).collect();
+    let arcs: f64 = (0..n)
+        .filter_map(|i| Some((c.get(i)?, c.get((i + 1) % n)?)))
+        .filter(|(k, next)| arc_center(k.p, next.p, k.r).is_some())
+        .map(|(k, next)| segment_area(k.p, next.p, k.r))
+        .sum();
+    area(&corners) + arcs
+}
+
 /// What will be drawn and extruded, worked out before anything is written.
 #[derive(Debug)]
 pub struct Plate {
-    pub outline: Vec<P>,
-    pub cutouts: Vec<Vec<P>>,
+    pub outline: Contour,
+    pub cutouts: Vec<Contour>,
     /// Centre and diameter of each round hole drawn.
     pub holes: Vec<(P, f64)>,
+    /// Slotted holes: the two centres the hole runs between, its width, and the slot as a contour.
+    pub slots: Vec<Slot>,
     pub thickness: f64,
     pub losses: Vec<Loss>,
+}
+
+/// A slotted (long) hole: a `BO` line with `l` after its depth, then how far the hole runs along x
+/// and along y, then an angle. The hole is swept from its centre by that run turned counter-clockwise
+/// by the angle (two half circles joined by two lines). With angle 0 this is what the DXF files saved
+/// with the same parts draw; with angle 90 (`0 12.7 90`) only the turned run keeps the slots of the
+/// real files inside their plates and clear of their cut-outs.
+#[derive(Debug, Clone)]
+pub struct Slot {
+    pub from: P,
+    pub to: P,
+    pub width: f64,
+    pub contour: Contour,
+}
+
+impl Slot {
+    fn new(from: P, to: P, width: f64) -> Option<Slot> {
+        let len = from.dist(to);
+        if !(len > JOIN && width > 0.0 && width.is_finite()) {
+            return None;
+        }
+        let r = width / 2.0;
+        let (ux, uy) = ((to.x - from.x) / len, (to.y - from.y) / len);
+        let (nx, ny) = (-uy * r, ux * r);
+        let at = |c: P, s: f64| P { x: c.x + nx * s, y: c.y + ny * s };
+        // Right side, end cap (counter-clockwise), left side, start cap.
+        let contour = vec![
+            Corner { p: at(from, -1.0), r: 0.0 },
+            Corner { p: at(to, -1.0), r },
+            Corner { p: at(to, 1.0), r: 0.0 },
+            Corner { p: at(from, 1.0), r },
+        ];
+        Some(Slot { from, to, width, contour })
+    }
 }
 
 /// The text of a refusal: the part cannot be a plate.
@@ -101,12 +211,6 @@ impl Plate {
                 h.code.trim()
             ));
         }
-        let thickness = thickness
-            .filter(|t| t.is_finite() && *t > 0.0)
-            .or_else(|| positive(&h.web_thickness))
-            .or_else(|| positive(&h.flange_thickness))
-            .filter(|t| *t <= MAX_THICKNESS)
-            .ok_or("the file gives no usable plate thickness (more than 0 and at most 500 mm); set the thickness option")?;
         let mut losses = Vec::new();
         let mut outline = Vec::new();
         if let Some(c) = part.outlines.first() {
@@ -122,7 +226,10 @@ impl Plate {
             }
         }
         if outline.is_empty() {
-            let (Some(l), Some(w)) = (positive(&h.length), positive(&h.flange_width).or_else(|| positive(&h.height))) else {
+            // The width is the larger of `height` and the flange width (programs put the width in one
+            // and the thickness in the other).
+            let (Some(l), Some(w)) = (positive(&h.length), [positive(&h.height), positive(&h.flange_width)].into_iter().flatten().reduce(f64::max))
+            else {
                 return Err("the file has no outline, and no length and width to make a rectangle from".into());
             };
             losses.push(loss(
@@ -132,25 +239,46 @@ impl Plate {
                 "The file has no outline (AK block): the plate is the rectangle its length and width give.",
                 "nc1.no-outline",
             ));
-            outline = vec![P { x: 0.0, y: 0.0 }, P { x: l, y: 0.0 }, P { x: l, y: w }, P { x: 0.0, y: w }];
+            outline = [(0.0, 0.0), (l, 0.0), (l, w), (0.0, w)].into_iter().map(|(x, y)| Corner { p: P { x, y }, r: 0.0 }).collect();
         }
-        if outline.len() < 3 || area(&outline).abs() < 1e-9 {
+        if outline.len() < 2 || contour_area(&outline).abs() < 1e-9 {
             return Err("the plate's outline has no area".into());
         }
-        let radii = part.outlines.iter().chain(&part.cutouts).flat_map(|c| &c.points).filter(|p| p.radius.as_ref().is_some_and(|r| r.value.abs() > 1e-9)).count();
-        if radii > 0 {
+        // A plate's header gives its width and its thickness, but programs put them in different
+        // fields: most write the width as `height` and the thickness in the flange and web fields;
+        // some write the thickness as `height` and the sheet's width in the others. A plate is
+        // no thicker than its outline is wide (a square bar is as thick as wide), so its thickness is the
+        // smallest of them that is not.
+        let (w, l) = plate_extent(&outline);
+        let narrow = w.min(l);
+        let header_thickness = [&h.height, &h.flange_width, &h.flange_thickness, &h.web_thickness]
+            .into_iter()
+            .filter_map(positive)
+            .filter(|t| *t <= narrow + JOIN)
+            .fold(None, |m: Option<f64>, v| Some(m.map_or(v, |m| m.min(v))));
+        let thickness = thickness.filter(|t| t.is_finite() && *t > 0.0).or(header_thickness).filter(|t| *t <= MAX_THICKNESS).ok_or(
+            "the file gives no usable plate thickness (more than 0, at most 500 mm, and no thicker than the plate is wide); set the thickness option",
+        )?;
+        let contours = || part.outlines.iter().chain(&part.cutouts).flat_map(|c| &c.points);
+        // Radii the arc cannot be drawn with (corners further apart than the diameter): drawn straight.
+        let mut bad_arcs = 0usize;
+        bad_arcs += bad_radii(&outline);
+        let bevels = contours().filter(|p| p.rest.iter().any(|n| n.value.abs() > 1e-9)).count();
+        if bevels > 0 {
             losses.push(loss(
-                Severity::Degraded,
-                "Rounded corners drawn straight",
-                format!("{radii} corner(s)"),
-                "Corners that carry a radius were drawn as straight lines between their points.",
-                "nc1.corner-radius",
+                Severity::Dropped,
+                "Edge bevels left out",
+                format!("{bevels} edge(s)"),
+                "Edges with weld preparation (bevel angles after the radius on AK/IK lines) were cut square.",
+                "nc1.edge-bevel",
             ));
         }
+        let polygon_outline = polygon(&outline);
         let mut cutouts = Vec::new();
         for (n, c) in part.cutouts.iter().enumerate() {
             let l = loop_of(&c.points);
-            if l.len() >= 3 && area(&l).abs() > 1e-9 && l.iter().all(|q| inside(&outline, *q, CLEAR)) {
+            bad_arcs += bad_radii(&l);
+            if l.len() >= 2 && contour_area(&l).abs() > 1e-9 && polygon(&l).iter().all(|q| inside(&polygon_outline, *q, CLEAR)) {
                 cutouts.push(l);
             } else {
                 losses.push(loss(
@@ -163,18 +291,44 @@ impl Plate {
             }
         }
         let mut holes = Vec::new();
-        let (mut flange, mut outside, mut extra) = (0usize, 0usize, 0usize);
+        let mut slots = Vec::new();
+        let (mut flange, mut outside, mut extra, mut marks) = (0usize, 0usize, 0usize, 0usize);
         for hole in &part.holes {
             if !matches!(hole.face, None | Some(Nc1Face::Front) | Some(Nc1Face::Behind)) {
                 flange += 1;
                 continue;
             }
             let (c, d) = (P { x: hole.x.value, y: hole.y.value }, hole.diameter.value);
-            if !(d.is_finite() && d > 0.0) || !inside(&outline, c, d / 2.0 + CLEAR) {
+            // A hole of diameter 0 is a mark (a centre punch), not a hole.
+            if d.abs() < 1e-9 {
+                marks += 1;
+                continue;
+            }
+            if !(d.is_finite() && d > 0.0) || !inside(&polygon_outline, c, d / 2.0 + CLEAR) {
                 outside += 1;
                 continue;
             }
-            extra += usize::from(!hole.rest.is_empty());
+            // After the diameter: the depth (0 is through), then for a slot `l` and its run.
+            let depth = hole.rest.first();
+            let is_slot = depth.is_some_and(|n| n.suffix.contains('l'));
+            let (rx, ry) = (hole.rest.get(1).map_or(0.0, |n| n.value), hole.rest.get(2).map_or(0.0, |n| n.value));
+            let turn = hole.rest.get(3).map_or(0.0, |n| n.value).to_radians();
+            let (sin, cos) = if turn.is_finite() { turn.sin_cos() } else { (0.0, 1.0) };
+            let run = (rx * cos - ry * sin, rx * sin + ry * cos);
+            let blind = depth.is_some_and(|n| n.value.abs() > 1e-9);
+            if is_slot && (run.0.abs() > JOIN || run.1.abs() > JOIN) {
+                let to = P { x: c.x + run.0, y: c.y + run.1 };
+                match Slot::new(c, to, d) {
+                    Some(slot) if polygon(&slot.contour).iter().all(|q| inside(&polygon_outline, *q, CLEAR)) => {
+                        extra += usize::from(blind);
+                        slots.push(slot);
+                    }
+                    _ => outside += 1,
+                }
+                continue;
+            }
+            // Fields a round through hole does not need: a depth, or values past the slot's.
+            extra += usize::from(blind || hole.rest.iter().skip(1).any(|n| n.value.abs() > 1e-9) && !is_slot);
             holes.push((c, d));
         }
         if flange > 0 {
@@ -195,16 +349,60 @@ impl Plate {
                 "nc1.hole-outside",
             ));
         }
+        // A hole wholly inside a slot or a cut-out (programs write a slot and a hole at its middle)
+        // is part of it: cutting it again would count its area twice.
+        let openings: Vec<Vec<P>> = slots.iter().map(|s: &Slot| polygon(&s.contour)).chain(cutouts.iter().map(|c| polygon(c))).collect();
+        let before = holes.len();
+        // A little slack: the openings are polygons whose half circles cut in by up to 0.1% of their radius.
+        holes.retain(|(c, d): &(P, f64)| !openings.iter().any(|o| inside(o, *c, d / 2.0 * 0.995)));
+        // The same hole twice.
+        let mut kept: Vec<(P, f64)> = Vec::with_capacity(holes.len());
+        for h in holes {
+            if !kept.iter().any(|k| k.0.dist(h.0) <= JOIN && k.1 >= h.1 - JOIN) {
+                kept.push(h);
+            }
+        }
+        let holes = kept;
+        let inner = before - holes.len();
+        if inner > 0 {
+            losses.push(loss(
+                Severity::Info,
+                "Holes inside a slot or cut-out",
+                format!("{inner} hole(s)"),
+                "Holes that lie wholly inside a slot, a cut-out or another hole are part of it and are not drawn again.",
+                "nc1.hole-inside",
+            ));
+        }
+        if marks > 0 {
+            losses.push(loss(
+                Severity::Dropped,
+                "Punch marks left out",
+                format!("{marks} mark(s)"),
+                "BO lines with a diameter of 0 mark a point (a centre punch); they are not drawn or written back.",
+                "nc1.hole-mark",
+            ));
+        }
         if extra > 0 {
             losses.push(loss(
                 Severity::Degraded,
                 "Holes cut as plain round holes",
                 format!("{extra} hole(s)"),
-                "Holes with extra fields (depth, slot size, angle) were cut as round through holes.",
+                "Holes with a depth or other extra fields were cut through the plate.",
                 "nc1.hole-extra",
             ));
         }
-        let entities = (outline.len() + cutouts.iter().map(Vec::len).sum::<usize>()).saturating_mul(2).saturating_add(holes.len().saturating_mul(2));
+        if bad_arcs > 0 {
+            losses.push(loss(
+                Severity::Degraded,
+                "Arcs drawn straight",
+                format!("{bad_arcs} edge(s)"),
+                "Edges whose radius is smaller than half the distance between their corners cannot be arcs; they were drawn straight.",
+                "nc1.arc-straight",
+            ));
+        }
+        let entities = (outline.len() + cutouts.iter().map(Vec::len).sum::<usize>() + slots.len().saturating_mul(4))
+            .saturating_mul(3)
+            .saturating_add(holes.len().saturating_mul(2));
         if entities > MAX_ENTITIES {
             return Err(format!("the plate needs {entities} sketch entities; at most {MAX_ENTITIES} are built"));
         }
@@ -219,14 +417,14 @@ impl Plate {
             };
             losses.push(loss(Severity::Info, "Parts of the file kept as text", b.code.clone(), what, "nc1.kept-block"));
         }
-        Ok(Plate { outline, cutouts, holes, thickness, losses })
+        Ok(Plate { outline, cutouts, holes, slots, thickness, losses })
     }
 
     /// The area of the plate's face in mm²: the outline less the cut-outs and the holes.
     pub fn area(&self) -> f64 {
-        let cut: f64 = self.cutouts.iter().map(|c| area(c).abs()).sum();
+        let cut: f64 = self.cutouts.iter().chain(self.slots.iter().map(|s| &s.contour)).map(|c| contour_area(c).abs()).sum();
         let holes: f64 = self.holes.iter().map(|(_, d)| std::f64::consts::PI * d * d / 4.0).sum();
-        area(&self.outline).abs() - cut - holes
+        contour_area(&self.outline).abs() - cut - holes
     }
 
     /// The volume the design should measure, in mm³ (holes inside cut-outs are not told apart).
@@ -238,20 +436,38 @@ impl Plate {
     pub fn design(&self, part: &Nc1Part, name: &str) -> Value {
         let mut points = vec![json!({"fixed": true, "id": "origin", "pos": [0.0, 0.0]})];
         let mut curves = Vec::new();
-        let (mut lines, mut circles) = (0u64, 0u64);
+        let (mut lines, mut circles, mut arcs) = (0u64, 0u64, 0u64);
         let mut outline_ids = Vec::new();
-        let loops = std::iter::once((&self.outline, true)).chain(self.cutouts.iter().map(|c| (c, false)));
-        for (poly, is_outline) in loops {
+        let loops =
+            std::iter::once((&self.outline, true)).chain(self.cutouts.iter().chain(self.slots.iter().map(|s| &s.contour)).map(|c| (c, false)));
+        for (contour, is_outline) in loops {
             let first = points.len();
-            for q in poly {
+            for k in contour {
                 let id = format!("p{}", points.len());
-                points.push(json!({"fixed": false, "id": id, "pos": [q.x, q.y]}));
+                points.push(json!({"fixed": false, "id": id, "pos": [k.p.x, k.p.y]}));
             }
-            for i in 0..poly.len() {
-                lines += 1;
-                let id = format!("l{lines}");
-                let (a, b) = (first + i, first + (i + 1) % poly.len());
-                curves.push(json!({"a": a, "b": b, "construction": false, "id": id, "type": "line"}));
+            let n = contour.len();
+            for (i, k) in contour.iter().enumerate() {
+                let (a, b) = (first + i, first + (i + 1) % n);
+                let next = contour.get((i + 1) % n).map_or(k.p, |c| c.p);
+                let id = match arc_center(k.p, next, k.r) {
+                    Some(m) => {
+                        arcs += 1;
+                        let c = points.len();
+                        points.push(json!({"fixed": false, "id": format!("a{arcs}.center"), "pos": [m.x, m.y]}));
+                        // The sketch's arcs run counter-clockwise from `a` to `b`.
+                        let (from, to) = if k.r > 0.0 { (a, b) } else { (b, a) };
+                        let id = format!("a{arcs}");
+                        curves.push(json!({"a": from, "b": to, "c": c, "construction": false, "id": id, "type": "arc"}));
+                        id
+                    }
+                    None => {
+                        lines += 1;
+                        let id = format!("l{lines}");
+                        curves.push(json!({"a": a, "b": b, "construction": false, "id": id, "type": "line"}));
+                        id
+                    }
+                };
                 if is_outline {
                     outline_ids.push(id);
                 }
@@ -263,8 +479,9 @@ impl Plate {
             points.push(json!({"fixed": false, "id": format!("c{circles}.center"), "pos": [c.x, c.y]}));
             curves.push(json!({"c": center, "construction": false, "id": format!("c{circles}"), "r": d / 2.0, "type": "circle"}));
         }
-        let counters = json!({"c": circles, "k": 0, "l": lines, "p": points.len() - 1 - self.holes.len()});
-        let properties = properties(part);
+        let counters = json!({"a": arcs, "c": circles, "k": 0, "l": lines, "p": points.len() - 1 - self.holes.len() - arcs as usize});
+        let (w, h) = plate_extent(&self.outline);
+        let properties = properties(part, [w, h, self.thickness]);
         let mut design = json!({
             "format": "solidcraft/57", "name": name, "units": "mm", "params": [],
             "features": [
@@ -285,7 +502,9 @@ impl Plate {
 
 /// The part's identity as design properties: the well-known keys SolidCraft reads (project, part
 /// number, material, description) and, under our own key, everything the header said.
-fn properties(part: &Nc1Part) -> serde_json::Map<String, Value> {
+/// `built` is the plate as opened (its length, width and thickness): the exporter writes the
+/// header's own sizes back while the plate still has them.
+fn properties(part: &Nc1Part, built: [f64; 3]) -> serde_json::Map<String, Value> {
     let h = &part.header;
     let mut m = serde_json::Map::new();
     for (key, value) in [("project", &h.order), ("part_number", &h.piece), ("material", &h.steel_grade), ("description", &h.profile)] {
@@ -302,6 +521,7 @@ fn properties(part: &Nc1Part) -> serde_json::Map<String, Value> {
             "quantity": num(&h.quantity), "profile": h.profile, "code": h.code, "length": num(&h.length),
             "height": num(&h.height), "flange_width": num(&h.flange_width), "flange_thickness": num(&h.flange_thickness),
             "web_thickness": num(&h.web_thickness), "radius": num(&h.radius), "rest": h.rest, "blocks": blocks,
+            "built": built,
         }),
     );
     m
@@ -311,7 +531,7 @@ fn properties(part: &Nc1Part) -> serde_json::Map<String, Value> {
 pub fn report(plate: &Plate, part: &Nc1Part) -> Value {
     let h = &part.header;
     let what = if h.piece.trim().is_empty() { "plate".to_string() } else { format!("plate {}", h.piece.trim()) };
-    let summary = format!(
+    let mut summary = format!(
         "A {} x {} x {} mm {what}: {} hole(s), {} cut-out(s)",
         fmt(plate_extent(&plate.outline).0),
         fmt(plate_extent(&plate.outline).1),
@@ -319,6 +539,9 @@ pub fn report(plate: &Plate, part: &Nc1Part) -> Value {
         plate.holes.len(),
         plate.cutouts.len()
     );
+    if !plate.slots.is_empty() {
+        summary.push_str(&format!(", {} slot(s)", plate.slots.len()));
+    }
     let items: Vec<Value> = plate
         .losses
         .iter()
@@ -326,7 +549,8 @@ pub fn report(plate: &Plate, part: &Nc1Part) -> Value {
         .collect();
     json!({"summary": summary, "items": items, "details": {
         "thickness_mm": plate.thickness, "area_mm2": plate.area(), "expected_volume_mm3": plate.volume(),
-        "holes": plate.holes.len(), "cutouts": plate.cutouts.len(), "outline_points": plate.outline.len(),
+        "holes": plate.holes.len(), "slots": plate.slots.len(), "cutouts": plate.cutouts.len(), "outline_points": plate.outline.len(),
+        "arcs": std::iter::once(&plate.outline).chain(&plate.cutouts).map(|c| arcs_in(c)).sum::<usize>(),
     }})
 }
 
@@ -335,26 +559,68 @@ fn fmt(v: f64) -> String {
     format!("{r}")
 }
 
-/// The width and height of the outline's bounding box.
-fn plate_extent(outline: &[P]) -> (f64, f64) {
+/// How many of a contour's edges are arcs.
+fn arcs_in(c: &[Corner]) -> usize {
+    let n = c.len();
+    (0..n).filter(|&i| c.get(i).zip(c.get((i + 1) % n)).is_some_and(|(k, next)| arc_center(k.p, next.p, k.r).is_some())).count()
+}
+
+/// How many of a contour's edges carry a radius that cannot make an arc.
+fn bad_radii(c: &[Corner]) -> usize {
+    let n = c.len();
+    (0..n).filter(|&i| c.get(i).zip(c.get((i + 1) % n)).is_some_and(|(k, next)| k.r.abs() > 1e-9 && arc_center(k.p, next.p, k.r).is_none())).count()
+}
+
+/// The points that bound a contour: its corners and, on each arc, the points that face straight
+/// left, right, up or down when the arc passes them (so the box is exact, as the solid's is).
+fn extremes(c: &[Corner]) -> Vec<P> {
+    let n = c.len();
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (Some(k), Some(next)) = (c.get(i), c.get((i + 1) % n)) else { break };
+        out.push(k.p);
+        let Some(m) = arc_center(k.p, next.p, k.r) else { continue };
+        let tau = std::f64::consts::TAU;
+        let (a0, a1) = ((k.p.y - m.y).atan2(k.p.x - m.x), (next.p.y - m.y).atan2(next.p.x - m.x));
+        // Counter-clockwise from `lo` by `sweep`.
+        let (lo, sweep) = if k.r > 0.0 { (a0, (a1 - a0).rem_euclid(tau)) } else { (a1, (a0 - a1).rem_euclid(tau)) };
+        let rad = k.p.dist(m);
+        for q in 0..4 {
+            let at = f64::from(q) * std::f64::consts::FRAC_PI_2;
+            if (at - lo).rem_euclid(tau) <= sweep {
+                out.push(P { x: m.x + rad * at.cos(), y: m.y + rad * at.sin() });
+            }
+        }
+    }
+    out
+}
+
+/// The width and height of the outline's bounding box, arcs included.
+pub fn plate_extent(outline: &[Corner]) -> (f64, f64) {
     let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
-    for p in outline {
+    for p in extremes(outline) {
         lo = (lo.0.min(p.x), lo.1.min(p.y));
         hi = (hi.0.max(p.x), hi.1.max(p.y));
     }
     if lo.0 > hi.0 { (0.0, 0.0) } else { (hi.0 - lo.0, hi.1 - lo.1) }
 }
 
-/// A contour's corners as a closed loop: the repeated closing point and repeated points dropped.
-fn loop_of(points: &[Nc1Point]) -> Vec<P> {
-    let mut out: Vec<P> = Vec::new();
+/// A contour's corners as a closed loop: the repeated closing point and repeated points dropped. A
+/// corner's radius belongs to the edge that leaves it; the closing point's radius is the first
+/// edge's again and is not used.
+fn loop_of(points: &[Nc1Point]) -> Contour {
+    let mut out: Contour = Vec::new();
     for p in points {
         let q = P { x: p.x.value, y: p.y.value };
-        if out.last().is_none_or(|l| l.dist(q) > JOIN) {
-            out.push(q);
+        let r = p.radius.as_ref().map_or(0.0, |n| n.value);
+        let r = if r.is_finite() { r } else { 0.0 };
+        match out.last_mut() {
+            // A repeated point: the edge leaving it is the one leaving the last copy.
+            Some(l) if l.p.dist(q) <= JOIN => l.r = r,
+            _ => out.push(Corner { p: q, r }),
         }
     }
-    while out.len() > 1 && out.first().zip(out.last()).is_some_and(|(a, b)| a.dist(*b) <= JOIN) {
+    while out.len() > 1 && out.first().zip(out.last()).is_some_and(|(a, b)| a.p.dist(b.p) <= JOIN) {
         out.pop();
     }
     out
